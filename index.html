@@ -3,85 +3,85 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#07090f" />
-    <meta name="description" content="ArrowFlow is an offline-first arrow escape puzzle game." />
+    <meta name="theme-color" content="#f4f1ec" />
+    <meta name="description" content="ArrowFlow — tap arrows to clear the shape. Don't block!" />
     <title>ArrowFlow</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div id="app" class="app-shell" data-state="loading">
+
+      <!-- Top bar -->
       <header class="topbar" aria-label="Game controls">
-        <div class="brand" aria-label="ArrowFlow">
-          <span class="brand-mark" aria-hidden="true">AF</span>
+        <div class="brand">
           <span class="brand-name">ArrowFlow</span>
+          <span class="level-badge" id="levelBadge">Lv 1</span>
         </div>
 
-        <label class="control-group">
-          <span>Level</span>
-          <select id="levelSelect" aria-label="Select level"></select>
-        </label>
-
-        <div class="move-pill" aria-live="polite">
-          <span>Moves</span>
-          <strong id="moveCounter">0</strong>
+        <div class="hearts-display" id="heartsDisplay" aria-live="polite" aria-label="Hearts remaining">
+          <span class="heart" data-heart="1">♥</span>
+          <span class="heart" data-heart="2">♥</span>
+          <span class="heart" data-heart="3">♥</span>
         </div>
 
-        <div class="toolbar" aria-label="Actions">
-          <button id="undoButton" class="icon-button" type="button" title="Undo move" aria-label="Undo move">
-            <span aria-hidden="true">↶</span>
-          </button>
-          <button id="resetButton" class="icon-button" type="button" title="Reset level" aria-label="Reset level">
-            <span aria-hidden="true">↺</span>
-          </button>
-          <button id="pauseButton" class="icon-button" type="button" title="Pause" aria-label="Pause">
-            <span aria-hidden="true">Ⅱ</span>
-          </button>
+        <div class="toolbar">
+          <select id="levelSelect" class="level-select" aria-label="Select level"></select>
+          <button id="resetButton" class="icon-button" type="button" title="Try again" aria-label="Try again">↺</button>
+          <button id="pauseButton" class="icon-button" type="button" title="Pause" aria-label="Pause">Ⅱ</button>
           <button id="soundButton" class="icon-button" type="button" title="Toggle sound" aria-label="Toggle sound">
-            <span id="soundIcon" aria-hidden="true">♪</span>
+            <span id="soundIcon">♪</span>
           </button>
         </div>
       </header>
 
+      <!-- Board -->
       <main class="game-area">
-        <section class="board-wrap" aria-label="ArrowFlow game board">
+        <section class="board-wrap" aria-label="Puzzle board">
           <canvas
             id="gameCanvas"
-            width="960"
-            height="960"
+            width="960" height="960"
             role="application"
-            aria-label="Puzzle board. Use arrow keys to select an arrow and Enter to activate it."
+            aria-label="Arrow puzzle. Tap an arrow to launch it. It must have a clear path to the edge."
             tabindex="0"
           ></canvas>
         </section>
       </main>
 
+      <!-- Menu overlay -->
       <section id="menuOverlay" class="overlay menu-overlay" aria-modal="true" role="dialog">
         <div class="overlay-panel">
-          <p class="eyebrow">Offline puzzle escape</p>
-          <h1>ArrowFlow</h1>
-          <p class="overlay-copy">Clear every arrow by finding an unblocked escape path.</p>
+          <div class="menu-logo">
+            <span class="menu-arrow-icon" aria-hidden="true">↑</span>
+            <h1>ArrowFlow</h1>
+          </div>
+          <p class="overlay-copy">Tap arrows to launch them off the board. If an arrow hits another, you lose a heart. Lose 3 — try again.</p>
           <div id="levelCards" class="level-cards" aria-label="Available levels"></div>
-          <button id="startButton" class="primary-button" type="button">Start Level</button>
+          <button id="startButton" class="primary-button" type="button">Play</button>
         </div>
       </section>
 
-      <section id="pauseOverlay" class="overlay hidden" aria-modal="true" role="dialog" aria-labelledby="pauseTitle">
+      <!-- Pause overlay -->
+      <section id="pauseOverlay" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="overlay-panel compact">
           <p class="eyebrow">Paused</p>
-          <h2 id="pauseTitle">Take a breath</h2>
+          <h2>Take a breath</h2>
           <button id="resumeButton" class="primary-button" type="button">Resume</button>
         </div>
       </section>
 
-      <section id="victoryOverlay" class="overlay hidden" aria-modal="true" role="dialog" aria-labelledby="victoryTitle">
+      <!-- Victory overlay -->
+      <section id="victoryOverlay" class="overlay hidden" aria-modal="true" role="dialog">
         <div class="overlay-panel compact victory-card">
-          <p class="eyebrow">Level complete</p>
-          <h2 id="victoryTitle">Flow cleared</h2>
+          <div class="victory-icon" aria-hidden="true">✓</div>
+          <h2>Cleared!</h2>
           <div id="starRating" class="stars" aria-label="Star rating">☆☆☆</div>
-          <p id="victoryMoves" class="overlay-copy">Moves used: 0</p>
+          <p id="victoryMoves" class="overlay-copy"></p>
           <div class="overlay-actions">
             <button id="replayButton" class="secondary-button" type="button">Replay</button>
             <button id="nextButton" class="primary-button" type="button">Next Level</button>
@@ -89,9 +89,20 @@
         </div>
       </section>
 
+      <!-- Game-over overlay -->
+      <section id="gameOverOverlay" class="overlay hidden" aria-modal="true" role="dialog">
+        <div class="overlay-panel compact gameover-card">
+          <div class="gameover-hearts" aria-hidden="true">♥♥♥</div>
+          <h2>Try Again!</h2>
+          <p class="overlay-copy">All hearts lost. Think before you tap!</p>
+          <button id="retryButton" class="primary-button" type="button">Retry</button>
+        </div>
+      </section>
+
+      <!-- Loading -->
       <div id="loadingOverlay" class="loading-overlay" aria-live="polite">
         <div class="loader" aria-hidden="true"></div>
-        <span>Loading ArrowFlow</span>
+        <span>Loading</span>
       </div>
     </div>
 

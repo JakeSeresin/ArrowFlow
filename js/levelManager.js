@@ -1,167 +1,237 @@
+/**
+ * levelManager.js — Shape-based level generator
+ *
+ * Each level uses a shape mask (a 2D boolean grid) to determine which cells
+ * can contain arrows. The arrows are placed only inside the shape, so the
+ * board silhouette forms a recognizable figure: arrow up, diamond, star, etc.
+ *
+ * Shape masks are defined as functions that return true for cells that belong
+ * to the shape, given (col, row, cols, rows).
+ */
+
 export const DIRECTIONS = Object.freeze({
   U: Object.freeze({ dx: 0, dy: -1, label: "Up" }),
-  D: Object.freeze({ dx: 0, dy: 1, label: "Down" }),
+  D: Object.freeze({ dx: 0, dy:  1, label: "Down" }),
   L: Object.freeze({ dx: -1, dy: 0, label: "Left" }),
-  R: Object.freeze({ dx: 1, dy: 0, label: "Right" }),
+  R: Object.freeze({ dx:  1, dy: 0, label: "Right" }),
 });
 
+// ── Shape mask library ─────────────────────────────────────────────────────
+// Each mask(col, row, cols, rows) → boolean
+
+const SHAPES = [
+  {
+    name: "Arrow Up",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const mid = Math.floor(rows * 0.45);
+      // Triangle head
+      if (r < mid) return Math.abs(c - cx) <= r * (cx / (mid - 1) || 1);
+      // Rectangle tail (center third)
+      const tailW = Math.max(1, Math.floor(cols / 3));
+      return c >= Math.floor(cx - tailW / 2) && c <= Math.floor(cx + tailW / 2);
+    },
+  },
+  {
+    name: "Diamond",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const cy = (rows - 1) / 2;
+      return Math.abs(c - cx) / (cx + 0.5) + Math.abs(r - cy) / (cy + 0.5) <= 1;
+    },
+  },
+  {
+    name: "Heart",
+    mask(c, r, cols, rows) {
+      // Normalise to [-1,1]
+      const x = (c / (cols - 1)) * 2 - 1;
+      const y = (r / (rows - 1)) * 2 - 1;
+      // Classic heart equation: (x²+y²-1)³ ≤ x²·y³
+      const v = Math.pow(x * x + y * y - 1, 3) - x * x * y * y * y;
+      return v <= 0 && y < 0.85;
+    },
+  },
+  {
+    name: "Star",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const cy = (rows - 1) / 2;
+      const angle = Math.atan2(r - cy, c - cx);
+      const dist = Math.hypot(c - cx, r - cy);
+      const outerR = Math.min(cx, cy) * 0.95;
+      const innerR = outerR * 0.45;
+      const points = 5;
+      const starR = innerR + (outerR - innerR) *
+        (0.5 + 0.5 * Math.cos(points * (angle - Math.PI / 2)));
+      return dist <= starR + 0.6;
+    },
+  },
+  {
+    name: "Circle",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const cy = (rows - 1) / 2;
+      const rx = cols / 2 - 0.5;
+      const ry = rows / 2 - 0.5;
+      return (c - cx) ** 2 / (rx ** 2) + (r - cy) ** 2 / (ry ** 2) <= 1;
+    },
+  },
+  {
+    name: "Arrow Right",
+    mask(c, r, cols, rows) {
+      const cy = (rows - 1) / 2;
+      const mid = Math.floor(cols * 0.55);
+      if (c >= mid) return Math.abs(r - cy) <= (cols - 1 - c) * (cy / (cols - 1 - mid || 1));
+      const tailH = Math.max(1, Math.floor(rows / 3));
+      return r >= Math.floor(cy - tailH / 2) && r <= Math.floor(cy + tailH / 2);
+    },
+  },
+  {
+    name: "House",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const roofH = Math.floor(rows * 0.38);
+      if (r < roofH) return Math.abs(c - cx) <= (roofH - r - 1) * (cx / (roofH - 1) || 1) + 0.5;
+      return true; // rectangle base
+    },
+  },
+  {
+    name: "Cross",
+    mask(c, r, cols, rows) {
+      const cx = Math.floor((cols - 1) / 2);
+      const cy = Math.floor((rows - 1) / 2);
+      const arm = Math.max(1, Math.floor(Math.min(cols, rows) / 5));
+      return Math.abs(c - cx) <= arm || Math.abs(r - cy) <= arm;
+    },
+  },
+  {
+    name: "Triangle",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      return Math.abs(c - cx) <= (rows - 1 - r) * (cx / (rows - 1) || 1) + 0.5;
+    },
+  },
+  {
+    name: "Hexagon",
+    mask(c, r, cols, rows) {
+      const cx = (cols - 1) / 2;
+      const cy = (rows - 1) / 2;
+      const dx = Math.abs(c - cx) / (cols / 2);
+      const dy = Math.abs(r - cy) / (rows / 2);
+      return dx + dy * 0.6 <= 1;
+    },
+  },
+];
+
+// ── Level → shape assignment ───────────────────────────────────────────────
+// Cycle through shapes as levels increase; later levels repeat at larger grids.
+function shapeForLevel(levelId) {
+  return SHAPES[(levelId - 1) % SHAPES.length];
+}
+
+function gridSizeForLevel(levelId) {
+  if (levelId <= 5)   return 7;
+  if (levelId <= 15)  return 9;
+  if (levelId <= 35)  return 11;
+  if (levelId <= 70)  return 13;
+  if (levelId <= 120) return 15;
+  return 17;
+}
+
 export class LevelGenerator {
-  constructor() {
-    this.seed = 42;
-  }
-
   generateLevel(levelId) {
-    let tier, arrowCount, gridSize, complexity;
+    const gridSize = gridSizeForLevel(levelId);
+    const shape    = shapeForLevel(levelId);
 
-    if (levelId <= 15) {
-      tier = "Early";
-      arrowCount = Math.floor(3 + ((levelId - 1) * (6 - 3)) / 14);
-      gridSize = levelId <= 8 ? 4 : 5;
-      complexity = "low";
-    } else if (levelId <= 50) {
-      tier = "Intermediate";
-      arrowCount = Math.floor(8 + ((levelId - 16) * (15 - 8)) / 34);
-      gridSize = 6;
-      complexity = "medium";
-    } else if (levelId <= 100) {
-      tier = "Hard";
-      arrowCount = Math.floor(20 + ((levelId - 51) * (40 - 20)) / 49);
-      gridSize = 8;
-      complexity = "high";
-    } else {
-      tier = "Master";
-      arrowCount = Math.floor(50 + Math.min(100, (levelId - 101) * 0.5));
-      gridSize = Math.min(12, 8 + Math.floor((levelId - 100) / 25));
-      complexity = "nightmare";
+    // Build mask
+    const mask = [];
+    for (let r = 0; r < gridSize; r++) {
+      mask.push([]);
+      for (let c = 0; c < gridSize; c++) {
+        mask[r].push(shape.mask(c, r, gridSize, gridSize));
+      }
     }
 
-    const maxArrows = Math.floor(gridSize * gridSize * 0.75);
-    arrowCount = Math.min(arrowCount, maxArrows);
+    // Count shape cells
+    const shapeCells = [];
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        if (mask[r][c]) shapeCells.push({ x: c, y: r });
+      }
+    }
 
-    const arrows = this.generateValidArrows(arrowCount, gridSize, levelId, complexity);
-    const optimalMoves = this.calculateOptimalMoves(arrowCount, complexity);
+    // Arrow density increases with level (50% → 80%)
+    const density = Math.min(0.80, 0.50 + (levelId - 1) * 0.003);
+    const arrowCount = Math.max(3, Math.round(shapeCells.length * density));
+
+    const arrows = this._placeArrows(arrowCount, shapeCells, levelId, gridSize);
+    const optimalMoves = Math.max(1, Math.floor(arrows.length * 0.6));
 
     return {
       id: levelId,
-      name: this.generateLevelName(tier, levelId),
-      difficulty: tier,
+      name: `${shape.name} ${levelId}`,
+      difficulty: this._tier(levelId),
+      shapeName: shape.name,
       grid: { cols: gridSize, rows: gridSize },
-      optimalMoves: optimalMoves,
-      arrows: arrows,
+      mask,
+      optimalMoves,
+      arrows,
     };
   }
 
-  generateValidArrows(count, gridSize, levelId, complexity) {
-    const arrows = [];
-    const usedPositions = new Set();
+  _tier(id) {
+    if (id <= 10)  return "Easy";
+    if (id <= 30)  return "Medium";
+    if (id <= 70)  return "Hard";
+    return "Expert";
+  }
+
+  _placeArrows(count, shapeCells, levelId, gridSize) {
     const directions = ["U", "D", "L", "R"];
-    const rng = this.seededRandom(levelId);
+    const rng = this._seededRandom(levelId * 7 + 13);
 
-    for (let i = 0; i < count; i++) {
-      let attempts = 0;
-      let placed = false;
+    // Shuffle shapeCells
+    const cells = [...shapeCells];
+    for (let i = cells.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [cells[i], cells[j]] = [cells[j], cells[i]];
+    }
 
-      while (!placed && attempts < 50) {
-        const x = Math.floor(rng() * gridSize);
-        const y = Math.floor(rng() * gridSize);
-        const posKey = `${x},${y}`;
+    const chosen = cells.slice(0, Math.min(count, cells.length));
 
-        if (!usedPositions.has(posKey)) {
-          let direction = directions[Math.floor(rng() * directions.length)];
-
-          if (complexity === "high" || complexity === "nightmare") {
-            const distToEdge = Math.min(x, y, gridSize - 1 - x, gridSize - 1 - y);
-            if (distToEdge < 1 && rng() < 0.6) {
-              if (x === 0) direction = "R";
-              if (x === gridSize - 1) direction = "L";
-              if (y === 0) direction = "D";
-              if (y === gridSize - 1) direction = "U";
-            }
-          }
-
-          arrows.push({
-            id: `${levelId}_${i}_${Date.now()}_${Math.random()}`,
-            x: x,
-            y: y,
-            direction: direction,
-            status: "idle",
-            visualX: x,
-            visualY: y,
-          });
-
-          usedPositions.add(posKey);
-          placed = true;
-        }
-        attempts++;
+    return chosen.map((cell, i) => {
+      // Bias direction away from center for more solvable puzzles
+      const cx = (gridSize - 1) / 2;
+      const cy = (gridSize - 1) / 2;
+      const dx = cell.x - cx;
+      const dy = cell.y - cy;
+      let dir;
+      if (rng() < 0.35) {
+        // Point outward
+        dir = Math.abs(dx) > Math.abs(dy)
+          ? (dx > 0 ? "R" : "L")
+          : (dy > 0 ? "D" : "U");
+      } else {
+        dir = directions[Math.floor(rng() * 4)];
       }
 
-      if (!placed) {
-        for (let y = 0; y < gridSize && !placed; y++) {
-          for (let x = 0; x < gridSize && !placed; x++) {
-            const fallbackKey = `${x},${y}`;
-            if (!usedPositions.has(fallbackKey)) {
-              arrows.push({
-                id: `${levelId}_${i}_fallback`,
-                x: x,
-                y: y,
-                direction: "R",
-                status: "idle",
-                visualX: x,
-                visualY: y,
-              });
-              usedPositions.add(fallbackKey);
-              placed = true;
-            }
-          }
-        }
-      }
-    }
-
-    if (complexity === "nightmare") {
-      arrows.forEach((arrow, idx) => {
-        arrow.isBottleneck = idx === Math.floor(arrows.length * 0.3);
-      });
-    }
-
-    return arrows;
+      return {
+        id: `${levelId}_${i}`,
+        x: cell.x,
+        y: cell.y,
+        direction: dir,
+        status: "idle",
+        visualX: cell.x,
+        visualY: cell.y,
+      };
+    });
   }
 
-  calculateOptimalMoves(arrowCount, complexity) {
-    switch (complexity) {
-      case "low":
-        return Math.max(1, Math.floor(arrowCount * 0.7));
-      case "medium":
-        return Math.max(2, Math.floor(arrowCount * 0.65));
-      case "high":
-        return Math.max(3, Math.floor(arrowCount * 0.55));
-      case "nightmare":
-        return Math.max(5, Math.floor(arrowCount * 0.45));
-      default:
-        return arrowCount;
-    }
-  }
-
-  generateLevelName(tier, levelId) {
-    const earlyNames = ["Flow", "Stream", "Ripple", "Pulse", "Spark", "Glow", "Shine"];
-    const midNames = ["Current", "Crossroads", "Spiral", "Echo", "Prism", "Phantom"];
-    const hardNames = ["Labyrinth", "Chaos", "Vortex", "Abyss", "Fracture", "Oblivion"];
-    const masterNames = ["Zenith", "Infinity", "Ethereal", "Transcend", "Apotheosis"];
-
-    let namePool;
-    if (levelId <= 15) namePool = earlyNames;
-    else if (levelId <= 50) namePool = midNames;
-    else if (levelId <= 100) namePool = hardNames;
-    else namePool = masterNames;
-
-    const name = namePool[(levelId - 1) % namePool.length];
-    return `${name} ${levelId}`;
-  }
-
-  seededRandom(seed) {
-    let state = seed;
-    return function () {
-      state = (state * 9301 + 49297) % 233280;
-      return state / 233280;
+  _seededRandom(seed) {
+    let s = seed;
+    return () => {
+      s = (s * 9301 + 49297) % 233280;
+      return s / 233280;
     };
   }
 }
@@ -173,38 +243,24 @@ export class LevelManager {
     this.saveManager = null;
   }
 
-  setSaveManager(saveManager) {
-    this.saveManager = saveManager;
-  }
+  setSaveManager(sm) { this.saveManager = sm; }
 
   getLevel(levelId) {
     const id = Number(levelId);
-    if (this.cache.has(id)) {
-      return structuredClone(this.cache.get(id));
-    }
-
+    if (this.cache.has(id)) return structuredClone(this.cache.get(id));
     const generated = this.generator.generateLevel(id);
     this.cache.set(id, generated);
     return structuredClone(generated);
   }
 
   getAllLevels() {
-    // If we have save manager, only generate up to max unlocked + 10
-    if (this.saveManager && this.saveManager.data?.unlockedLevels) {
-      const maxUnlocked = Math.max(...this.saveManager.data.unlockedLevels, 1);
-      const maxToGenerate = Math.min(200, maxUnlocked + 10);
-      const levels = [];
-      for (let i = 1; i <= maxToGenerate; i++) {
-        levels.push(this.getLevel(i));
+    const max = (() => {
+      if (this.saveManager?.data?.unlockedLevels) {
+        return Math.min(200, Math.max(...this.saveManager.data.unlockedLevels, 1) + 10);
       }
-      return levels;
-    }
-    // Fallback: generate all 200 levels
-    const levels = [];
-    for (let i = 1; i <= 200; i++) {
-      levels.push(this.getLevel(i));
-    }
-    return levels;
+      return 200;
+    })();
+    return Array.from({ length: max }, (_, i) => this.getLevel(i + 1));
   }
 
   getNextLevelId(levelId) {
