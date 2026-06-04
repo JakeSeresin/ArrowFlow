@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="ArrowFlow icon">
+  <rect width="512" height="512" rx="86" fill="#07090f"/>
+  <rect x="46" y="46" width="420" height="420" rx="64" fill="#111722" stroke="#2dd7ff" stroke-width="10"/>
+  <path d="M118 264h154v72l126-124-126-124v72H118z" fill="#2dd7ff"/>
+  <path d="M118 346h122v50l92-91-92-91v50H118z" fill="#6fffc1" opacity=".88"/>
+  <circle cx="148" cy="140" r="18" fill="#8d63ff"/>
+  <circle cx="406" cy="360" r="20" fill="#6fffc1"/>
+</svg>

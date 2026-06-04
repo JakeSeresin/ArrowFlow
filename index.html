@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#07090f" />
+    <meta name="description" content="ArrowFlow is an offline-first arrow escape puzzle game." />
+    <title>ArrowFlow</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./assets/icons/icon-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell" data-state="loading">
+      <header class="topbar" aria-label="Game controls">
+        <div class="brand" aria-label="ArrowFlow">
+          <span class="brand-mark" aria-hidden="true">AF</span>
+          <span class="brand-name">ArrowFlow</span>
+        </div>
+
+        <label class="control-group">
+          <span>Level</span>
+          <select id="levelSelect" aria-label="Select level"></select>
+        </label>
+
+        <div class="move-pill" aria-live="polite">
+          <span>Moves</span>
+          <strong id="moveCounter">0</strong>
+        </div>
+
+        <div class="toolbar" aria-label="Actions">
+          <button id="undoButton" class="icon-button" type="button" title="Undo move" aria-label="Undo move">
+            <span aria-hidden="true">↶</span>
+          </button>
+          <button id="resetButton" class="icon-button" type="button" title="Reset level" aria-label="Reset level">
+            <span aria-hidden="true">↺</span>
+          </button>
+          <button id="pauseButton" class="icon-button" type="button" title="Pause" aria-label="Pause">
+            <span aria-hidden="true">Ⅱ</span>
+          </button>
+          <button id="soundButton" class="icon-button" type="button" title="Toggle sound" aria-label="Toggle sound">
+            <span id="soundIcon" aria-hidden="true">♪</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="game-area">
+        <section class="board-wrap" aria-label="ArrowFlow game board">
+          <canvas
+            id="gameCanvas"
+            width="960"
+            height="960"
+            role="application"
+            aria-label="Puzzle board. Use arrow keys to select an arrow and Enter to activate it."
+            tabindex="0"
+          ></canvas>
+        </section>
+      </main>
+
+      <section id="menuOverlay" class="overlay menu-overlay" aria-modal="true" role="dialog">
+        <div class="overlay-panel">
+          <p class="eyebrow">Offline puzzle escape</p>
+          <h1>ArrowFlow</h1>
+          <p class="overlay-copy">Clear every arrow by finding an unblocked escape path.</p>
+          <div id="levelCards" class="level-cards" aria-label="Available levels"></div>
+          <button id="startButton" class="primary-button" type="button">Start Level</button>
+        </div>
+      </section>
+
+      <section id="pauseOverlay" class="overlay hidden" aria-modal="true" role="dialog" aria-labelledby="pauseTitle">
+        <div class="overlay-panel compact">
+          <p class="eyebrow">Paused</p>
+          <h2 id="pauseTitle">Take a breath</h2>
+          <button id="resumeButton" class="primary-button" type="button">Resume</button>
+        </div>
+      </section>
+
+      <section id="victoryOverlay" class="overlay hidden" aria-modal="true" role="dialog" aria-labelledby="victoryTitle">
+        <div class="overlay-panel compact victory-card">
+          <p class="eyebrow">Level complete</p>
+          <h2 id="victoryTitle">Flow cleared</h2>
+          <div id="starRating" class="stars" aria-label="Star rating">☆☆☆</div>
+          <p id="victoryMoves" class="overlay-copy">Moves used: 0</p>
+          <div class="overlay-actions">
+            <button id="replayButton" class="secondary-button" type="button">Replay</button>
+            <button id="nextButton" class="primary-button" type="button">Next Level</button>
+          </div>
+        </div>
+      </section>
+
+      <div id="loadingOverlay" class="loading-overlay" aria-live="polite">
+        <div class="loader" aria-hidden="true"></div>
+        <span>Loading ArrowFlow</span>
+      </div>
+    </div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

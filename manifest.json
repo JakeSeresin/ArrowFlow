@@ -1,0 +1,45 @@
+{
+  "name": "ArrowFlow",
+  "short_name": "ArrowFlow",
+  "description": "An offline-first arrow escape puzzle game for Windows and mobile browsers.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#07090f",
+  "theme_color": "#07090f",
+  "orientation": "any",
+  "categories": ["games", "entertainment", "puzzle"],
+  "icons": [
+    {
+      "src": "./assets/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./assets/screenshots/gameplay1.png",
+      "sizes": "1280x720",
+      "type": "image/png"
+    },
+    {
+      "src": "./assets/screenshots/gameplay2.png",
+      "sizes": "1280x720",
+      "type": "image/png"
+    }
+  ]
+}
