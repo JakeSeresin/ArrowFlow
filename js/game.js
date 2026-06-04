@@ -1,15 +1,20 @@
 /**
- * game.js — ArrowFlow core logic with Hearts system
+ * game.js — ArrowFlow core logic · Pure Sequence Puzzle edition
  *
- * Arrow Escape sliding mechanics (v2):
- *  - Tapping an arrow whose immediate neighbour is blocked → wiggle + lose heart.
- *  - Tapping an arrow with at least one free cell ahead → slide to the last
- *    vacant cell before an obstruction (internal "slide stop") OR off the board
- *    (escape).  Both are valid moves; only the first case keeps the arrow alive.
- *  - Grid occupancy is updated atomically: the source cell is cleared the moment
- *    a slide starts; the destination cell is claimed the moment it comes to rest.
+ * Mechanic (Arrow Escape rules):
+ *   - Tap any arrow.
+ *   - If its entire lane to the grid edge is clear → it escapes (slides off,
+ *     removed from board). This is the ONLY way an arrow moves.
+ *   - If anything blocks its lane → nothing happens. No penalty, no animation,
+ *     no sound. The player simply tries another arrow.
+ *   - There is no hearts system and no game-over state.
+ *   - Victory: all arrows escaped.
  *
- * State machine, delta-time loop, and level-loading contract are unchanged.
+ * Stars are awarded by move efficiency (taps that actually launched an arrow).
+ *
+ * The state machine, delta-time loop, event bus, and level-loading contract
+ * are all preserved so renderer.js, app.js, and levelManager.js need only
+ * minimal changes.
  */
 
 import { DIRECTIONS } from "./levelManager.js";
@@ -19,13 +24,11 @@ export const GameState = Object.freeze({
   MAIN_MENU: "mainMenu",
   PLAYING:   "playing",
   PAUSED:    "paused",
-  GAMEOVER:  "gameOver",
   VICTORY:   "victory",
+  // GAMEOVER intentionally removed — there is no failure state in this mechanic.
 });
 
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-
-const MAX_HEARTS = 3;
 
 export class Game {
   constructor(levelManager, saveManager) {
@@ -34,15 +37,14 @@ export class Game {
     this.state           = GameState.LOADING;
     this.level           = null;
     this.arrows          = [];
-    this.hearts          = MAX_HEARTS;
-    this.moves           = 0;       // kept for star calculation / save compat
-    this.history         = [];      // kept for undo compat
+    this.moves           = 0;  // counts only successful escapes, for star calc
+    this.totalTaps       = 0;  // counts every tap (including blocked ones)
     this.selectedArrowId = null;
     this.activeAction    = null;
     this.events          = [];
     this.reducedMotion   =
       window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
-    this._grid = new Map(); // occupancy: "x,y" → arrowId
+    this._grid = new Map(); // occupancy map: "x,y" → arrowId
   }
 
   setState(s) {
@@ -51,7 +53,7 @@ export class Game {
     this.queueEvent({ type: "state", state: s });
   }
 
-  // ── level lifecycle ────────────────────────────────────────────────────────
+  // ── Level lifecycle ────────────────────────────────────────────────────────
   startLevel(levelId) {
     this.level = this.levelManager.getLevel(levelId);
     this.arrows = this.level.arrows.map((a) => ({
@@ -61,16 +63,15 @@ export class Game {
       visualX: a.x, visualY: a.y,
     }));
     this._rebuildGrid();
-    this.hearts          = MAX_HEARTS;
     this.moves           = 0;
-    this.history         = [];
+    this.totalTaps       = 0;
     this.selectedArrowId = this.arrows[0]?.id ?? null;
     this.activeAction    = null;
     this.setState(GameState.PLAYING);
     this.queueEvent({ type: "levelStart", levelId: this.level.id });
   }
 
-  pause()  { if (this.state === GameState.PLAYING  && !this.activeAction) this.setState(GameState.PAUSED); }
+  pause()  { if (this.state === GameState.PLAYING && !this.activeAction) this.setState(GameState.PAUSED); }
   resume() { if (this.state === GameState.PAUSED) this.setState(GameState.PLAYING); }
 
   resetLevel() {
@@ -83,103 +84,57 @@ export class Game {
     return this.state === GameState.PLAYING && !this.activeAction;
   }
 
-  // ── core input ─────────────────────────────────────────────────────────────
+  // ── Core input ─────────────────────────────────────────────────────────────
   /**
-   * Activate an arrow by id.
+   * Attempt to activate an arrow.
    *
-   * Decision tree:
-   *   1. Immediate neighbour blocked → wiggle + heart loss.
-   *   2. At least one free cell ahead → slide.
-   *      a. Path reaches the grid boundary unobstructed → ESCAPE (arrow removed).
-   *      b. Path blocked further along → SLIDE STOP (arrow settles internally).
+   * Rules:
+   *   • Path fully clear to board edge → launch escape animation, return true.
+   *   • Path blocked by any arrow      → do nothing silently, return false.
    *
-   * Grid management:
-   *   - Source cell cleared immediately when slide begins.
-   *   - Destination cell claimed only after slide animation completes (see update()).
+   * "Fully clear" means every cell from (arrow.x + dx, arrow.y + dy) all the
+   * way to (and past) the boundary contains no other arrow.
+   *
+   * The selected arrow highlight always updates so the player gets visual
+   * feedback that their tap registered, even on a blocked arrow.
    */
   activateArrow(arrowId) {
     if (!this.canAcceptInput()) return false;
     const arrow = this.getArrow(arrowId);
     if (!arrow || arrow.status !== "idle") return false;
 
-    const dir = DIRECTIONS[arrow.direction];
-    if (!dir) return false;
+    this.totalTaps       += 1;
+    this.selectedArrowId  = arrow.id; // always update selection highlight
 
+    // ── Check: is the full lane to the edge clear? ─────────────────────
+    if (!this._isPathClear(arrow)) {
+      // Blocked — emit event so app.js can play a subtle sound if desired,
+      // but no penalty, no animation, no state change.
+      this.queueEvent({ type: "blocked", arrowId: arrow.id });
+      return false; // returning false tells app.js not to play the "tap" sound
+    }
+
+    // ── Clear path — launch the arrow off the board ────────────────────
     this.moves += 1;
-    this.selectedArrowId = arrow.id;
-
-    // ── Step 1: check the immediate neighbour ─────────────────────────────
-    const nx = arrow.x + dir.dx;
-    const ny = arrow.y + dir.dy;
-    const neighbourBlocked = this._isCellBlockedOrWall(nx, ny);
-
-    if (neighbourBlocked) {
-      // Immediate neighbour is a wall or occupied → wiggle, lose heart.
-      arrow.status = "moving";
-      this.hearts = Math.max(0, this.hearts - 1);
-      this.activeAction = {
-        type:     "wiggle",
-        arrowId:  arrow.id,
-        elapsed:  0,
-        duration: this.reducedMotion ? 0.05 : 0.42,
-        fromX:    arrow.x,
-        fromY:    arrow.y,
-      };
-      this.queueEvent({ type: "heartLost", hearts: this.hearts });
-      this.queueEvent({ type: "collision", arrowId: arrow.id });
-
-      if (this.hearts === 0) {
-        setTimeout(() => {
-          if (this.hearts === 0 && this.state === GameState.PLAYING) {
-            this.setState(GameState.GAMEOVER);
-            this.queueEvent({ type: "gameOver", levelId: this.level.id });
-          }
-        }, 500);
-      }
-      return true;
-    }
-
-    // ── Step 2: trace the full slide path ─────────────────────────────────
-    const dest = this._computeSlideDestination(arrow);
-
     arrow.status = "moving";
+    this._gridRemove(arrow); // vacate source cell immediately
 
-    // Vacate the source cell right away so other arrows see the grid correctly.
-    this._gridRemove(arrow);
-
-    if (dest.escapes) {
-      // Arrow flies off the board.
-      this.activeAction = {
-        type:    "escape",
-        arrowId: arrow.id,
-        elapsed: 0,
-        duration: this.reducedMotion ? 0.05 : 0.48,
-        fromX:   arrow.x,
-        fromY:   arrow.y,
-        toX:     dest.exitX,
-        toY:     dest.exitY,
-      };
-    } else {
-      // Arrow slides to an internal resting cell.
-      // Duration scales with distance so speed feels consistent.
-      const dist = Math.abs(dest.landX - arrow.x) + Math.abs(dest.landY - arrow.y);
-      const dur  = this.reducedMotion ? 0.05 : Math.min(0.55, 0.18 + dist * 0.045);
-      this.activeAction = {
-        type:    "slide",
-        arrowId: arrow.id,
-        elapsed: 0,
-        duration: dur,
-        fromX:   arrow.x,
-        fromY:   arrow.y,
-        toX:     dest.landX,
-        toY:     dest.landY,
-      };
-    }
+    const exit = this._getExitTarget(arrow);
+    this.activeAction = {
+      type:     "escape",
+      arrowId:  arrow.id,
+      elapsed:  0,
+      duration: this.reducedMotion ? 0.04 : 0.44,
+      fromX:    arrow.x,
+      fromY:    arrow.y,
+      toX:      exit.x,
+      toY:      exit.y,
+    };
 
     return true;
   }
 
-  // ── animation tick ─────────────────────────────────────────────────────────
+  // ── Animation tick ─────────────────────────────────────────────────────────
   update(dt) {
     if (!this.activeAction) return;
     const action = this.activeAction;
@@ -189,70 +144,41 @@ export class Game {
     action.elapsed += dt;
     const t = Math.min(action.elapsed / action.duration, 1);
 
-    // ── escape: arrow flies off screen ──────────────────────────────────
+    // Only one action type now: escape
     if (action.type === "escape") {
-      const eased = easeOutCubic(t);
+      const eased   = easeOutCubic(t);
       arrow.visualX = action.fromX + (action.toX - action.fromX) * eased;
       arrow.visualY = action.fromY + (action.toY - action.fromY) * eased;
+
       if (t >= 1) {
         this.queueEvent({ type: "escape", arrowId: arrow.id, x: arrow.visualX, y: arrow.visualY });
-        this.arrows = this.arrows.filter((a) => a.id !== arrow.id);
-        this.activeAction = null;
+        this.arrows          = this.arrows.filter((a) => a.id !== arrow.id);
+        this.activeAction    = null;
         this.selectedArrowId = this.arrows[0]?.id ?? null;
+        // Slight delay so the particle burst renders before victory logic fires
         setTimeout(() => this.checkVictory(), 40);
-      }
-      return;
-    }
-
-    // ── slide: arrow moves to an internal cell ──────────────────────────
-    if (action.type === "slide") {
-      const eased = easeOutCubic(t);
-      arrow.visualX = action.fromX + (action.toX - action.fromX) * eased;
-      arrow.visualY = action.fromY + (action.toY - action.fromY) * eased;
-      if (t >= 1) {
-        // Settle the arrow permanently at its new grid position.
-        arrow.x       = action.toX;
-        arrow.y       = action.toY;
-        arrow.visualX = action.toX;
-        arrow.visualY = action.toY;
-        arrow.status  = "idle";
-
-        // Claim the destination cell so subsequent taps see the obstruction.
-        this._grid.set(`${arrow.x},${arrow.y}`, arrow.id);
-
-        this.queueEvent({ type: "slideStop", arrowId: arrow.id, x: arrow.x, y: arrow.y });
-        this.activeAction = null;
-      }
-      return;
-    }
-
-    // ── wiggle: blocked bump animation ──────────────────────────────────
-    if (action.type === "wiggle") {
-      const dir = DIRECTIONS[arrow.direction];
-      const amp = 0.25 * (1 - t);
-      const off = Math.sin(t * Math.PI * 5) * amp;
-      arrow.visualX = action.fromX + dir.dx * off;
-      arrow.visualY = action.fromY + dir.dy * off;
-      if (t >= 1) {
-        arrow.status  = "idle";
-        arrow.visualX = action.fromX;
-        arrow.visualY = action.fromY;
-        this.activeAction = null;
       }
     }
   }
 
-  // ── victory / game-over ────────────────────────────────────────────────────
+  // ── Victory ────────────────────────────────────────────────────────────────
   checkVictory() {
     if (this.arrows.length !== 0) return;
     const stars  = this._calcStars();
     const nextId = this.levelManager.getNextLevelId(this.level.id);
     this.saveManager.completeLevel(this.level.id, this.moves, stars, nextId);
     this.setState(GameState.VICTORY);
-    this.queueEvent({ type: "victory", levelId: this.level.id, moves: this.moves, stars, nextLevelId: nextId });
+    this.queueEvent({
+      type:        "victory",
+      levelId:     this.level.id,
+      moves:       this.moves,
+      totalTaps:   this.totalTaps,
+      stars,
+      nextLevelId: nextId,
+    });
   }
 
-  // ── selection helpers ──────────────────────────────────────────────────────
+  // ── Selection helpers ──────────────────────────────────────────────────────
   selectArrow(arrowId) {
     const arrow = this.getArrow(arrowId);
     if (arrow) { this.selectedArrowId = arrow.id; return true; }
@@ -278,7 +204,7 @@ export class Game {
 
   getArrow(id) { return this.arrows.find((a) => a.id === id) ?? null; }
 
-  // ── undo (full reset for keyboard shortcut compat) ─────────────────────────
+  // ── Undo: full reset (keyboard shortcut compat) ────────────────────────────
   undo() {
     if (this.state === GameState.PLAYING && !this.activeAction) {
       this.resetLevel();
@@ -287,84 +213,41 @@ export class Game {
     return false;
   }
 
-  // ── private helpers ────────────────────────────────────────────────────────
+  // ── Private helpers ────────────────────────────────────────────────────────
 
   /**
-   * Returns true if (cx, cy) is outside the grid bounds OR occupied by another arrow.
+   * Returns true only if every cell from (arrow.x+dx, arrow.y+dy) to the
+   * far edge of the grid is unoccupied. A single occupied cell anywhere in
+   * the lane makes the path blocked.
    */
-  _isCellBlockedOrWall(cx, cy) {
-    const { cols, rows } = this.level.grid;
-    if (cx < 0 || cy < 0 || cx >= cols || cy >= rows) return true; // wall
-    return this._grid.has(`${cx},${cy}`);                          // occupied
-  }
-
-  /**
-   * Trace how far `arrow` can slide in its pointing direction.
-   *
-   * Returns one of:
-   *   { escapes: true,  exitX, exitY }          — arrow leaves the board
-   *   { escapes: false, landX, landY }           — arrow stops before blocker
-   *
-   * Precondition: the immediate neighbour is NOT blocked (caller checked).
-   */
-  _computeSlideDestination(arrow) {
-    const dir = DIRECTIONS[arrow.direction];
-    const { cols, rows } = this.level.grid;
-
-    let lastVacantX = arrow.x + dir.dx;
-    let lastVacantY = arrow.y + dir.dy;
-    let cx = lastVacantX + dir.dx;
-    let cy = lastVacantY + dir.dy;
-
-    while (cx >= 0 && cy >= 0 && cx < cols && cy < rows) {
-      if (this._grid.has(`${cx},${cy}`)) {
-        // Blocker found — arrow settles at the last vacant cell.
-        return { escapes: false, landX: lastVacantX, landY: lastVacantY };
-      }
-      lastVacantX = cx;
-      lastVacantY = cy;
-      cx += dir.dx;
-      cy += dir.dy;
-    }
-
-    // Loop exited because we crossed the boundary — arrow escapes.
-    return {
-      escapes: true,
-      exitX:   this._exitCoord(arrow, dir, cols, rows),
-      exitY:   this._exitCoord(arrow, dir, cols, rows, true),
-    };
-  }
-
-  /**
-   * Visual off-screen landing coordinate so the escape animation
-   * glides the arrow cleanly past the board edge.
-   */
-  _exitCoord(arrow, dir, cols, rows, useY = false) {
-    const pad = 1.8;
-    if (!useY) {
-      // X coordinate
-      if (dir.dx < 0) return -pad;
-      if (dir.dx > 0) return cols - 1 + pad;
-      return arrow.x; // vertical movement — X stays fixed
-    } else {
-      // Y coordinate
-      if (dir.dy < 0) return -pad;
-      if (dir.dy > 0) return rows - 1 + pad;
-      return arrow.y; // horizontal movement — Y stays fixed
-    }
-  }
-
-  // Kept for backward compatibility — now only used internally.
   _isPathClear(arrow) {
     const dir = DIRECTIONS[arrow.direction];
     if (!dir) return false;
     const { cols, rows } = this.level.grid;
-    let cx = arrow.x + dir.dx, cy = arrow.y + dir.dy;
+    let cx = arrow.x + dir.dx;
+    let cy = arrow.y + dir.dy;
+    // Walk from the cell directly ahead to the boundary
     while (cx >= 0 && cy >= 0 && cx < cols && cy < rows) {
-      if (this._grid.has(`${cx},${cy}`)) return false;
-      cx += dir.dx; cy += dir.dy;
+      if (this._grid.has(`${cx},${cy}`)) return false; // lane is blocked
+      cx += dir.dx;
+      cy += dir.dy;
     }
-    return true;
+    return true; // walked off the board without hitting anything
+  }
+
+  /**
+   * Off-screen visual target so the slide animation exits cleanly.
+   * The arrow glides 1.8 cells past the board edge before disappearing.
+   */
+  _getExitTarget(arrow) {
+    const { cols, rows } = this.level.grid;
+    const pad = 1.8;
+    switch (arrow.direction) {
+      case "U": return { x: arrow.x, y: -pad };
+      case "D": return { x: arrow.x, y: rows - 1 + pad };
+      case "L": return { x: -pad,    y: arrow.y };
+      default:  return { x: cols - 1 + pad, y: arrow.y }; // "R"
+    }
   }
 
   _rebuildGrid() {
@@ -374,17 +257,24 @@ export class Game {
 
   _gridRemove(arrow) { this._grid.delete(`${arrow.x},${arrow.y}`); }
 
+  /**
+   * Stars based on wasted taps (totalTaps - moves = blocked tap count).
+   *   0 wasted  → 3 stars (perfect sequence, no wrong taps)
+   *   1–2 wasted → 2 stars
+   *   3+  wasted → 1 star
+   */
   _calcStars() {
-    if (this.hearts === MAX_HEARTS) return 3; // perfect — no hearts lost
-    if (this.hearts >= 2)           return 2;
+    const wasted = this.totalTaps - this.moves;
+    if (wasted === 0) return 3;
+    if (wasted <= 2)  return 2;
     return 1;
   }
 
-  // ── event bus ──────────────────────────────────────────────────────────────
+  // ── Event bus ──────────────────────────────────────────────────────────────
   queueEvent(e) { this.events.push(e); }
   drainEvents()  { const e = this.events; this.events = []; return e; }
 
-  // ── clear temporary effects (called on resize / init) ─────────────────────
+  // ── Clear temporary effects (resize / init) ────────────────────────────────
   clearTemporaryEffects() {
     this.activeAction = null;
     for (const a of this.arrows) {

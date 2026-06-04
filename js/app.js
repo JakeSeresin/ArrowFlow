@@ -1,12 +1,15 @@
 /**
- * app.js — ArrowFlow UI orchestration
+ * app.js — ArrowFlow UI orchestration · Pure Sequence Puzzle edition
  *
- * Changes from previous version:
- *  - Hearts display instead of moves counter.
- *  - Game-over overlay with retry button.
- *  - Level badge showing current level number.
- *  - Undo replaced by reset (no per-move undo).
- *  - Handles "heartLost", "gameOver" game events.
+ * Changes from the hearts/game-over version:
+ *  - Hearts display replaced with a move counter (taps that actually launched
+ *    an arrow). Wasted-tap count drives star rating on victory.
+ *  - GameState.GAMEOVER removed — there is no failure state.
+ *  - "blocked" events play a very subtle sound (or nothing); no red flash,
+ *    no UI penalty, no overlay.
+ *  - Victory copy now reflects tap-efficiency stars instead of hearts.
+ *  - "blocked" events deliberately do NOT trigger audioManager.play("tap")
+ *    so the player hears no positive feedback for a wrong guess.
  */
 
 import { AudioManager } from "./audioManager.js";
@@ -16,28 +19,26 @@ import { Renderer } from "./renderer.js";
 import { SaveManager } from "./saveManager.js";
 
 const dom = {
-  app:             document.querySelector("#app"),
-  canvas:          document.querySelector("#gameCanvas"),
-  loadingOverlay:  document.querySelector("#loadingOverlay"),
-  menuOverlay:     document.querySelector("#menuOverlay"),
-  pauseOverlay:    document.querySelector("#pauseOverlay"),
-  victoryOverlay:  document.querySelector("#victoryOverlay"),
-  gameOverOverlay: document.querySelector("#gameOverOverlay"),
-  levelSelect:     document.querySelector("#levelSelect"),
-  levelCards:      document.querySelector("#levelCards"),
-  heartsDisplay:   document.querySelector("#heartsDisplay"),
-  levelBadge:      document.querySelector("#levelBadge"),
-  resetButton:     document.querySelector("#resetButton"),
-  pauseButton:     document.querySelector("#pauseButton"),
-  soundButton:     document.querySelector("#soundButton"),
-  soundIcon:       document.querySelector("#soundIcon"),
-  startButton:     document.querySelector("#startButton"),
-  resumeButton:    document.querySelector("#resumeButton"),
-  replayButton:    document.querySelector("#replayButton"),
-  nextButton:      document.querySelector("#nextButton"),
-  retryButton:     document.querySelector("#retryButton"),
-  starRating:      document.querySelector("#starRating"),
-  victoryMoves:    document.querySelector("#victoryMoves"),
+  app:            document.querySelector("#app"),
+  canvas:         document.querySelector("#gameCanvas"),
+  loadingOverlay: document.querySelector("#loadingOverlay"),
+  menuOverlay:    document.querySelector("#menuOverlay"),
+  pauseOverlay:   document.querySelector("#pauseOverlay"),
+  victoryOverlay: document.querySelector("#victoryOverlay"),
+  levelSelect:    document.querySelector("#levelSelect"),
+  levelCards:     document.querySelector("#levelCards"),
+  moveCounter:    document.querySelector("#moveCounter"),  // replaces heartsDisplay
+  levelBadge:     document.querySelector("#levelBadge"),
+  resetButton:    document.querySelector("#resetButton"),
+  pauseButton:    document.querySelector("#pauseButton"),
+  soundButton:    document.querySelector("#soundButton"),
+  soundIcon:      document.querySelector("#soundIcon"),
+  startButton:    document.querySelector("#startButton"),
+  resumeButton:   document.querySelector("#resumeButton"),
+  replayButton:   document.querySelector("#replayButton"),
+  nextButton:     document.querySelector("#nextButton"),
+  starRating:     document.querySelector("#starRating"),
+  victoryMoves:   document.querySelector("#victoryMoves"),
 };
 
 const saveManager  = new SaveManager();
@@ -72,14 +73,12 @@ function hydrateLevelUi() {
     const bestMoves = saveManager.getBestMoves(level.id);
     const stars     = saveManager.getBestStars(level.id);
 
-    // Dropdown option
     const opt = document.createElement("option");
-    opt.value    = String(level.id);
-    opt.disabled = !unlocked;
+    opt.value       = String(level.id);
+    opt.disabled    = !unlocked;
     opt.textContent = `${level.id}. ${level.name}`;
     dom.levelSelect.append(opt);
 
-    // Card
     const card = document.createElement("button");
     card.className  = "level-card";
     card.type       = "button";
@@ -123,7 +122,6 @@ function bindEvents() {
 
   dom.startButton.addEventListener("click",  startSelectedLevel);
   dom.replayButton.addEventListener("click", () => game.resetLevel());
-  dom.retryButton.addEventListener("click",  () => game.resetLevel());
   dom.resumeButton.addEventListener("click", () => game.resume());
 
   dom.pauseButton.addEventListener("click", () => {
@@ -158,6 +156,8 @@ function bindEvents() {
     const arrow = renderer.hitTest(e.clientX, e.clientY, game);
     if (!arrow) return;
     game.selectArrow(arrow.id);
+    // activateArrow returns true only on a successful escape launch.
+    // Blocked taps return false — no "tap" sound rewarding a wrong guess.
     if (game.activateArrow(arrow.id)) audioManager.play("tap");
   });
 
@@ -213,19 +213,17 @@ function handleGameEvents(events) {
   let needsUi = false;
 
   for (const ev of events) {
-    if (["state", "levelStart", "reset", "heartLost"].includes(ev.type)) needsUi = true;
+    if (["state", "levelStart", "reset"].includes(ev.type)) needsUi = true;
 
-    if (ev.type === "collision") audioManager.play("blocked");
-    if (ev.type === "escape")    audioManager.play("clear");
-
-    if (ev.type === "heartLost") {
-      animateHeartLoss(ev.hearts);
+    // "escape" → play success sound + update move counter display
+    if (ev.type === "escape") {
+      audioManager.play("clear");
+      updateMoveCounter();
     }
 
-    if (ev.type === "gameOver") {
-      audioManager.play("blocked");
-      needsUi = true;
-    }
+    // "blocked" → intentionally silent; no penalty, no UI change.
+    // Uncomment the line below if you want a very subtle audio cue:
+    // if (ev.type === "blocked") audioManager.play("blocked");
 
     if (ev.type === "victory") {
       audioManager.play("victory");
@@ -238,29 +236,22 @@ function handleGameEvents(events) {
   if (needsUi) updateUi();
 }
 
-// ── Hearts animation ────────────────────────────────────────────────────────
-function animateHeartLoss(heartsRemaining) {
-  const hearts = dom.heartsDisplay.querySelectorAll(".heart");
-  // Mark hearts that are now lost
-  hearts.forEach((h, i) => {
-    const idx = i + 1; // 1-indexed
-    if (idx > heartsRemaining) {
-      if (!h.classList.contains("lost")) {
-        h.classList.add("losing");
-        setTimeout(() => { h.classList.remove("losing"); h.classList.add("lost"); }, 300);
-      }
-    }
-  });
+// ── Move counter ────────────────────────────────────────────────────────────
+function updateMoveCounter() {
+  if (!dom.moveCounter) return;
+  const total  = game.level?.arrows?.length ?? 0;
+  const escaped = total - game.arrows.length;
+  dom.moveCounter.textContent = `${escaped} / ${total}`;
 }
 
 // ── Victory UI ──────────────────────────────────────────────────────────────
 function renderVictory(ev) {
   dom.starRating.textContent = `${"★".repeat(ev.stars)}${"☆".repeat(3 - ev.stars)}`;
-  dom.victoryMoves.textContent = ev.stars === 3
-    ? "Perfect — no hearts lost! ♥♥♥"
-    : ev.stars === 2
-    ? "Well done! 1 heart lost."
-    : "Cleared! Keep practising.";
+  const wasted = ev.totalTaps - ev.moves;
+  dom.victoryMoves.textContent =
+    ev.stars === 3 ? "Perfect sequence — zero wasted taps! 🎯" :
+    ev.stars === 2 ? `Almost perfect — ${wasted} tap${wasted > 1 ? "s" : ""} on blocked arrows.` :
+                     `Cleared in ${ev.totalTaps} taps. Keep refining the sequence!`;
   dom.nextButton.disabled    = !ev.nextLevelId;
   dom.nextButton.textContent = ev.nextLevelId ? "Next Level" : "All Done!";
 }
@@ -270,35 +261,20 @@ function updateUi() {
   const s = game.state;
   dom.app.dataset.state = s;
 
-  // Overlays
   dom.menuOverlay.classList.toggle("hidden",    s !== GameState.MAIN_MENU);
   dom.pauseOverlay.classList.toggle("hidden",   s !== GameState.PAUSED);
   dom.victoryOverlay.classList.toggle("hidden", s !== GameState.VICTORY);
-  dom.gameOverOverlay.classList.toggle("hidden",s !== GameState.GAMEOVER);
 
-  // Level badge
   if (game.level) dom.levelBadge.textContent = `Lv ${game.level.id}`;
 
-  // Buttons
   dom.resetButton.disabled = !game.level || Boolean(game.activeAction);
-  dom.pauseButton.disabled = !game.level || s === GameState.VICTORY || s === GameState.GAMEOVER || Boolean(game.activeAction);
+  dom.pauseButton.disabled = !game.level || s === GameState.VICTORY || Boolean(game.activeAction);
   dom.pauseButton.textContent = s === GameState.PAUSED ? "▶" : "Ⅱ";
   dom.soundIcon.textContent   = audioManager.enabled ? "♪" : "∅";
   dom.soundButton.setAttribute("aria-pressed", String(audioManager.enabled));
 
-  // Hearts
-  updateHeartsDisplay();
+  updateMoveCounter();
   updateLevelCardSelection();
-}
-
-function updateHeartsDisplay() {
-  const hearts = dom.heartsDisplay.querySelectorAll(".heart");
-  const remaining = game.hearts ?? 3;
-  hearts.forEach((h, i) => {
-    const alive = (i + 1) <= remaining;
-    h.classList.toggle("lost",    !alive);
-    h.classList.remove("losing");
-  });
 }
 
 function updateLevelCardSelection() {

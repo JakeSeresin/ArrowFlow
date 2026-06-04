@@ -1,20 +1,18 @@
 /* ═══════════════════════════════════════════════════════════
-   ArrowFlow — Light paper theme
+   ArrowFlow — Light paper theme · Pure Sequence Puzzle edition
    Fonts: Syne (display), DM Sans (body)
    ═══════════════════════════════════════════════════════════ */
 
 :root {
-  --bg:        #f4f1ec;
-  --bg2:       #eceae4;
-  --panel:     #ffffff;
-  --border:    rgba(0,0,0,0.10);
-  --text:      #111111;
-  --muted:     #666666;
-  --heart-on:  #e03535;
-  --heart-off: rgba(0,0,0,0.12);
-  --accent:    #111111;
-  --radius:    0.6rem;
-  --shadow:    0 4px 20px rgba(0,0,0,0.10);
+  --bg:      #f4f1ec;
+  --bg2:     #eceae4;
+  --panel:   #ffffff;
+  --border:  rgba(0,0,0,0.10);
+  --text:    #111111;
+  --muted:   #666666;
+  --accent:  #111111;
+  --radius:  0.6rem;
+  --shadow:  0 4px 20px rgba(0,0,0,0.10);
 
   font-family: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
   color-scheme: light;
@@ -86,35 +84,17 @@ canvas:focus-visible {
   white-space: nowrap;
 }
 
-/* ── Hearts ────────────────────────────────────────────────── */
-.hearts-display {
-  display: flex;
-  gap: 0.3rem;
-  align-items: center;
+/* ── Move counter (replaces hearts) ────────────────────────── */
+.move-counter {
+  font-family: 'Syne', sans-serif;
+  font-size: clamp(0.95rem, 2vw, 1.15rem);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
   margin: 0 auto; /* center between brand and toolbar */
-}
-
-.heart {
-  font-size: clamp(1.3rem, 3vw, 1.7rem);
-  color: var(--heart-on);
-  transition: color 0.2s ease, transform 0.2s ease;
-  line-height: 1;
   user-select: none;
-}
-
-.heart.lost {
-  color: var(--heart-off);
-  transform: scale(0.75);
-}
-
-@keyframes heartPop {
-  0%   { transform: scale(1.4); }
-  60%  { transform: scale(0.85); }
-  100% { transform: scale(0.75); }
-}
-
-.heart.losing {
-  animation: heartPop 0.3s ease forwards;
+  min-width: 3.5rem;
+  text-align: center;
 }
 
 /* ── Toolbar ───────────────────────────────────────────────── */
@@ -363,14 +343,6 @@ h2 { font-size: clamp(1.6rem, 5vw, 2.2rem); }
   margin: 0 auto 0.75rem;
 }
 
-/* ── Game over card ────────────────────────────────────────── */
-.gameover-hearts {
-  font-size: 2.2rem;
-  color: var(--heart-off);
-  letter-spacing: 0.15em;
-  margin-bottom: 0.5rem;
-}
-
 /* ── Loading ───────────────────────────────────────────────── */
 .loading-overlay {
   z-index: 80;
@@ -393,7 +365,7 @@ h2 { font-size: clamp(1.6rem, 5vw, 2.2rem); }
 @media (max-width: 600px) {
   .topbar { flex-wrap: wrap; gap: 0.5rem; }
   .brand  { flex: 1 1 auto; }
-  .hearts-display { order: 3; width: 100%; justify-content: center; }
+  .move-counter { order: 3; width: 100%; text-align: center; }
   .toolbar { margin-left: auto; }
 
   .board-wrap { max-width: 98vw; max-height: 55vh; }
@@ -411,6 +383,5 @@ h2 { font-size: clamp(1.6rem, 5vw, 2.2rem); }
   :root {
     --bg: #ffffff; --text: #000000;
     --border: rgba(0,0,0,0.4);
-    --heart-on: #cc0000;
   }
 }

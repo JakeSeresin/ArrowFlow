@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f4f1ec" />
-    <meta name="description" content="ArrowFlow — tap arrows to clear the shape. Don't block!" />
+    <meta name="description" content="ArrowFlow — find the right sequence. Tap an arrow with a clear lane and it escapes." />
     <title>ArrowFlow</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml" />
@@ -24,10 +24,9 @@
           <span class="level-badge" id="levelBadge">Lv 1</span>
         </div>
 
-        <div class="hearts-display" id="heartsDisplay" aria-live="polite" aria-label="Hearts remaining">
-          <span class="heart" data-heart="1">♥</span>
-          <span class="heart" data-heart="2">♥</span>
-          <span class="heart" data-heart="3">♥</span>
+        <!-- Move counter: shows "escaped / total" arrows -->
+        <div class="move-counter" id="moveCounter" aria-live="polite" aria-label="Arrows escaped">
+          0 / 0
         </div>
 
         <div class="toolbar">
@@ -47,7 +46,7 @@
             id="gameCanvas"
             width="960" height="960"
             role="application"
-            aria-label="Arrow puzzle. Tap an arrow to launch it. It must have a clear path to the edge."
+            aria-label="Arrow puzzle. Find the arrow with a clear path to the edge and tap it. Tap an arrow to launch it — it must have a completely clear lane to the board edge."
             tabindex="0"
           ></canvas>
         </section>
@@ -60,7 +59,7 @@
             <span class="menu-arrow-icon" aria-hidden="true">↑</span>
             <h1>ArrowFlow</h1>
           </div>
-          <p class="overlay-copy">Tap arrows to launch them off the board. If an arrow hits another, you lose a heart. Lose 3 — try again.</p>
+          <p class="overlay-copy">Find the sequence. Tap an arrow — if its entire lane to the edge is clear, it escapes. If blocked, nothing happens. Figure out the right order to clear the board.</p>
           <div id="levelCards" class="level-cards" aria-label="Available levels"></div>
           <button id="startButton" class="primary-button" type="button">Play</button>
         </div>
@@ -86,16 +85,6 @@
             <button id="replayButton" class="secondary-button" type="button">Replay</button>
             <button id="nextButton" class="primary-button" type="button">Next Level</button>
           </div>
-        </div>
-      </section>
-
-      <!-- Game-over overlay -->
-      <section id="gameOverOverlay" class="overlay hidden" aria-modal="true" role="dialog">
-        <div class="overlay-panel compact gameover-card">
-          <div class="gameover-hearts" aria-hidden="true">♥♥♥</div>
-          <h2>Try Again!</h2>
-          <p class="overlay-copy">All hearts lost. Think before you tap!</p>
-          <button id="retryButton" class="primary-button" type="button">Retry</button>
         </div>
       </section>
 
