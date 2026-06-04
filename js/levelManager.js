@@ -85,8 +85,6 @@ export class LevelGenerator {
             y: y,
             direction: direction,
             status: "idle",
-            originalX: x,
-            originalY: y,
             visualX: x,
             visualY: y,
           });
@@ -108,8 +106,6 @@ export class LevelGenerator {
                 y: y,
                 direction: "R",
                 status: "idle",
-                originalX: x,
-                originalY: y,
                 visualX: x,
                 visualY: y,
               });
